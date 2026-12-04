@@ -413,16 +413,8 @@ public class CertificateProbe extends TlsServerProbe {
                                     .getLeaf()
                                     .getEllipticCurve()
                             != null
-                    && groupsToTest.contains(
-                            state.getTlsContext()
-                                    .getServerCertificateChain()
-                                    .getLeaf()
-                                    .getEllipticCurve())) {
-                groupsToTest.remove(
-                        state.getTlsContext()
-                                .getServerCertificateChain()
-                                .getLeaf()
-                                .getEllipticCurve());
+                    && groupsToTest.contains(getLeafGroup(state))) {
+                groupsToTest.remove(getLeafGroup(state));
                 certificateList.add(state.getTlsContext().getServerCertificateChain());
             } else {
                 // selected cipher suite or certificate named group invalid
@@ -430,6 +422,15 @@ public class CertificateProbe extends TlsServerProbe {
                 groupsToTest.clear();
             }
         } while (!groupsToTest.isEmpty() && !cipherSuitesToTest.isEmpty());
+    }
+
+    /**
+     * The named group of the leaf certificate's curve. The groups to test are {@link NamedGroup}s,
+     * so the leaf's curve is converted before it is looked up or removed.
+     */
+    private static NamedGroup getLeafGroup(State state) {
+        return NamedGroup.convert(
+                state.getTlsContext().getServerCertificateChain().getLeaf().getEllipticCurve());
     }
 
     private void performEcCertScanEcdsa(
@@ -456,13 +457,8 @@ public class CertificateProbe extends TlsServerProbe {
                                     .getLeaf()
                                     .getEllipticCurve()
                             != null
-                    && groupsToTest.contains(
-                            state.getTlsContext()
-                                    .getServerCertificateChain()
-                                    .getLeaf()
-                                    .getEllipticCurve())) {
-                groupsToTest.remove(
-                        state.getTlsContext().getServerX509Context().getSubjectNamedCurve());
+                    && groupsToTest.contains(getLeafGroup(state))) {
+                groupsToTest.remove(getLeafGroup(state));
                 certificateList.add(state.getTlsContext().getServerCertificateChain());
                 pkGroups.add(state.getTlsContext().getServerX509Context().getSubjectNamedCurve());
                 if (state.getTlsContext().getServerX509Context().getIssuerNamedCurve() != null
