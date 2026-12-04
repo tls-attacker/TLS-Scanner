@@ -8,6 +8,7 @@
  */
 package de.rub.nds.tlsscanner.serverscanner.probe;
 
+import de.rub.nds.protocol.constants.NamedEllipticCurveParameters;
 import de.rub.nds.scanner.core.probe.requirements.ProbeRequirement;
 import de.rub.nds.scanner.core.probe.requirements.Requirement;
 import de.rub.nds.scanner.core.probe.result.TestResult;
@@ -43,14 +44,14 @@ public class CertificateProbe extends TlsServerProbe {
     private boolean scanForTls13 = true;
 
     // curves used for ecdsa in key exchange
-    private List<X509NamedCurve> ecdsaPkGroupsStatic;
-    private List<X509NamedCurve> ecdsaPkGroupsEphemeral;
-    private List<X509NamedCurve> ecdsaPkGroupsTls13;
+    private List<NamedGroup> ecdsaPkGroupsStatic;
+    private List<NamedGroup> ecdsaPkGroupsEphemeral;
+    private List<NamedGroup> ecdsaPkGroupsTls13;
 
     // curves used for ecdsa certificate signatures
-    private List<X509NamedCurve> ecdsaCertSigGroupsStatic;
-    private List<X509NamedCurve> ecdsaCertSigGroupsEphemeral;
-    private List<X509NamedCurve> ecdsaCertSigGroupsTls13;
+    private List<NamedGroup> ecdsaCertSigGroupsStatic;
+    private List<NamedGroup> ecdsaCertSigGroupsEphemeral;
+    private List<NamedGroup> ecdsaCertSigGroupsTls13;
 
     private Set<X509CertificateChain> certificateChains;
 
@@ -413,16 +414,9 @@ public class CertificateProbe extends TlsServerProbe {
                                     .getLeaf()
                                     .getEllipticCurve()
                             != null
-                    && groupsToTest.contains(
-                            state.getTlsContext()
-                                    .getServerCertificateChain()
-                                    .getLeaf()
-                                    .getEllipticCurve())) {
-                groupsToTest.remove(
-                        state.getTlsContext()
-                                .getServerCertificateChain()
-                                .getLeaf()
-                                .getEllipticCurve());
+                    && getLeafGroup(state, groupsToTest) != null) {
+                NamedGroup leafGroup = getLeafGroup(state, groupsToTest);
+                groupsToTest.remove(leafGroup);
                 certificateList.add(state.getTlsContext().getServerCertificateChain());
             } else {
                 // selected cipher suite or certificate named group invalid
@@ -432,13 +426,41 @@ public class CertificateProbe extends TlsServerProbe {
         } while (!groupsToTest.isEmpty() && !cipherSuitesToTest.isEmpty());
     }
 
+    /**
+     * The group under test with the leaf certificate's curve, or null when there is none. Looked up
+     * among the groups under test because brainpool curves have a TLS 1.2 and a TLS 1.3 group.
+     */
+    private static NamedGroup getLeafGroup(State state, List<NamedGroup> groupsToTest) {
+        return findGroup(
+                groupsToTest,
+                state.getTlsContext().getServerCertificateChain().getLeaf().getEllipticCurve());
+    }
+
+    static NamedGroup findGroup(List<NamedGroup> groups, NamedEllipticCurveParameters curve) {
+        if (curve == null) {
+            return null;
+        }
+        return groups.stream()
+                .filter(group -> group.getGroupParameters() == curve)
+                .findFirst()
+                .orElse(null);
+    }
+
+    /**
+     * The report's ECDSA group lists are read back as {@link NamedGroup}s (see {@code
+     * NamedGroupsProbe}), so the certificate's curves are stored as named groups too.
+     */
+    private static NamedGroup toNamedGroup(X509NamedCurve curve) {
+        return curve == null ? null : NamedGroup.convertFromX509NamedCurve(curve);
+    }
+
     private void performEcCertScanEcdsa(
             Config tlsConfig,
             List<NamedGroup> groupsToTest,
             List<CipherSuite> cipherSuitesToTest,
             List<X509CertificateChain> certificateList,
-            List<X509NamedCurve> pkGroups,
-            List<X509NamedCurve> sigGroups) {
+            List<NamedGroup> pkGroups,
+            List<NamedGroup> sigGroups) {
         tlsConfig.setDefaultClientSupportedCipherSuites(cipherSuitesToTest);
         tlsConfig.setDefaultClientNamedGroups(groupsToTest);
         tlsConfig.setDefaultClientKeyShareNamedGroups(groupsToTest);
@@ -456,22 +478,16 @@ public class CertificateProbe extends TlsServerProbe {
                                     .getLeaf()
                                     .getEllipticCurve()
                             != null
-                    && groupsToTest.contains(
-                            state.getTlsContext()
-                                    .getServerCertificateChain()
-                                    .getLeaf()
-                                    .getEllipticCurve())) {
-                groupsToTest.remove(
-                        state.getTlsContext().getServerX509Context().getSubjectNamedCurve());
+                    && getLeafGroup(state, groupsToTest) != null) {
+                NamedGroup leafGroup = getLeafGroup(state, groupsToTest);
+                groupsToTest.remove(leafGroup);
                 certificateList.add(state.getTlsContext().getServerCertificateChain());
-                pkGroups.add(state.getTlsContext().getServerX509Context().getSubjectNamedCurve());
-                if (state.getTlsContext().getServerX509Context().getIssuerNamedCurve() != null
-                        && !sigGroups.contains(
-                                state.getTlsContext()
-                                        .getServerX509Context()
-                                        .getIssuerNamedCurve())) {
-                    sigGroups.add(
-                            state.getTlsContext().getServerX509Context().getIssuerNamedCurve());
+                pkGroups.add(leafGroup);
+                NamedGroup sigGroup =
+                        toNamedGroup(
+                                state.getTlsContext().getServerX509Context().getIssuerNamedCurve());
+                if (sigGroup != null && !sigGroups.contains(sigGroup)) {
+                    sigGroups.add(sigGroup);
                 }
             } else {
                 // selected cipher suite or certificate named group invalid
