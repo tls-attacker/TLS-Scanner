@@ -8,6 +8,7 @@
  */
 package de.rub.nds.tlsscanner.serverscanner.probe;
 
+import de.rub.nds.protocol.constants.NamedEllipticCurveParameters;
 import de.rub.nds.scanner.core.probe.requirements.ProbeRequirement;
 import de.rub.nds.scanner.core.probe.requirements.Requirement;
 import de.rub.nds.scanner.core.probe.result.TestResult;
@@ -413,8 +414,9 @@ public class CertificateProbe extends TlsServerProbe {
                                     .getLeaf()
                                     .getEllipticCurve()
                             != null
-                    && groupsToTest.contains(getLeafGroup(state))) {
-                groupsToTest.remove(getLeafGroup(state));
+                    && getLeafGroup(state, groupsToTest) != null) {
+                NamedGroup leafGroup = getLeafGroup(state, groupsToTest);
+                groupsToTest.remove(leafGroup);
                 certificateList.add(state.getTlsContext().getServerCertificateChain());
             } else {
                 // selected cipher suite or certificate named group invalid
@@ -425,12 +427,23 @@ public class CertificateProbe extends TlsServerProbe {
     }
 
     /**
-     * The named group of the leaf certificate's curve. The groups to test are {@link NamedGroup}s,
-     * so the leaf's curve is converted before it is looked up or removed.
+     * The group under test with the leaf certificate's curve, or null when there is none. Looked up
+     * among the groups under test because brainpool curves have a TLS 1.2 and a TLS 1.3 group.
      */
-    private static NamedGroup getLeafGroup(State state) {
-        return NamedGroup.convert(
+    private static NamedGroup getLeafGroup(State state, List<NamedGroup> groupsToTest) {
+        return findGroup(
+                groupsToTest,
                 state.getTlsContext().getServerCertificateChain().getLeaf().getEllipticCurve());
+    }
+
+    static NamedGroup findGroup(List<NamedGroup> groups, NamedEllipticCurveParameters curve) {
+        if (curve == null) {
+            return null;
+        }
+        return groups.stream()
+                .filter(group -> group.getGroupParameters() == curve)
+                .findFirst()
+                .orElse(null);
     }
 
     /**
@@ -465,10 +478,11 @@ public class CertificateProbe extends TlsServerProbe {
                                     .getLeaf()
                                     .getEllipticCurve()
                             != null
-                    && groupsToTest.contains(getLeafGroup(state))) {
-                groupsToTest.remove(getLeafGroup(state));
+                    && getLeafGroup(state, groupsToTest) != null) {
+                NamedGroup leafGroup = getLeafGroup(state, groupsToTest);
+                groupsToTest.remove(leafGroup);
                 certificateList.add(state.getTlsContext().getServerCertificateChain());
-                pkGroups.add(getLeafGroup(state));
+                pkGroups.add(leafGroup);
                 NamedGroup sigGroup =
                         toNamedGroup(
                                 state.getTlsContext().getServerX509Context().getIssuerNamedCurve());
